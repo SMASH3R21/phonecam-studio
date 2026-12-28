@@ -13,10 +13,12 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -47,8 +49,12 @@ public class MainActivity extends Activity {
     private boolean trustLocalCert;
 
     private TextureView textureView;
+    private LinearLayout topContainer;
+    private LinearLayout bottomDock;
     private TextView statusPill;
     private TextView statsPill;
+    private LinearLayout errorBanner;
+    private TextView errorText;
     private Button btnStream;
     private Button btnTorch;
     private Button btnMic;
@@ -90,30 +96,35 @@ public class MainActivity extends Activity {
         loadPrefs();
         buildUi();
 
-        camera = new Camera2Streamer(this, textureView, (bytes, w, h, ori, rear) -> {
-            if (ws != null && ws.isConnected()) {
-                byte flags = rear ? StreamProtocol.FLAG_REAR_CAMERA : 0;
-                byte[] pkt = StreamProtocol.encode(
-                        StreamProtocol.TYPE_VIDEO_JPEG,
-                        videoSeq.getAndIncrement(),
-                        System.currentTimeMillis(),
-                        bytes,
-                        flags,
-                        w,
-                        h,
-                        ori
-                );
-                ws.sendBinary(pkt);
-            }
-            frameCount++;
-            long now = System.currentTimeMillis();
-            if (now - lastFpsTick >= 1000L) {
-                double fps = frameCount * 1000.0 / (now - lastFpsTick);
-                frameCount = 0;
-                lastFpsTick = now;
-                mainHandler.post(() -> statsPill.setText(String.format("%.1f fps · %d ms", fps, lastRttMs)));
-            }
-        });
+        camera = new Camera2Streamer(
+                this,
+                textureView,
+                (bytes, w, h, ori, rear) -> {
+                    if (ws != null && ws.isConnected()) {
+                        byte flags = rear ? StreamProtocol.FLAG_REAR_CAMERA : 0;
+                        byte[] pkt = StreamProtocol.encode(
+                                StreamProtocol.TYPE_VIDEO_JPEG,
+                                videoSeq.getAndIncrement(),
+                                System.currentTimeMillis(),
+                                bytes,
+                                flags,
+                                w,
+                                h,
+                                ori
+                        );
+                        ws.sendBinary(pkt);
+                    }
+                    frameCount++;
+                    long now = System.currentTimeMillis();
+                    if (now - lastFpsTick >= 1000L) {
+                        double fps = frameCount * 1000.0 / (now - lastFpsTick);
+                        frameCount = 0;
+                        lastFpsTick = now;
+                        mainHandler.post(() -> statsPill.setText(String.format("%.1f fps · %d ms", fps, lastRttMs)));
+                    }
+                },
+                msg -> mainHandler.post(() -> showErrorBanner(msg))
+        );
 
         mic = new MicPcmStreamer(16000, (pcm, sr, samples) -> {
             if (ws != null && ws.isConnected()) {
@@ -132,6 +143,22 @@ public class MainActivity extends Activity {
         });
 
         ensurePermissions();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            camera.start();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (!streaming) {
+            camera.closeCamera();
+        }
+        super.onPause();
     }
 
     private void loadPrefs() {
@@ -153,22 +180,27 @@ public class MainActivity extends Activity {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private GradientDrawable pillBg(int fill, int stroke) {
+    private GradientDrawable pillBg(int fill, int stroke, int radiusDp) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fill);
-        gd.setCornerRadius(dp(999));
+        gd.setCornerRadius(dp(radiusDp));
         if (stroke != 0) gd.setStroke(dp(1), stroke);
         return gd;
     }
 
-    private Button makeDockButton(String label, int bg, int fg, int stroke) {
+    private Button makeDockButton(String label, int bg, int fg, int stroke, int padH, int padV) {
         Button b = new Button(this);
         b.setText(label);
         b.setAllCaps(false);
+        b.setSingleLine(true);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(dp(42));
+        b.setMinimumHeight(dp(42));
         b.setTextColor(fg);
-        b.setTextSize(13f);
-        b.setBackground(pillBg(bg, stroke));
-        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setTextSize(12.5f);
+        b.setBackground(pillBg(bg, stroke, 999));
+        b.setPadding(dp(padH), dp(padV), dp(padH), dp(padV));
         return b;
     }
 
@@ -180,67 +212,120 @@ public class MainActivity extends Activity {
         root.addView(textureView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top HUD
+        // Top container (HUD row + optional error banner below it)
+        topContainer = new LinearLayout(this);
+        topContainer.setOrientation(LinearLayout.VERTICAL);
+        topContainer.setPadding(dp(12), dp(12), dp(12), dp(10));
+        topContainer.setBackgroundColor(0xAA0A0D12);
+
         LinearLayout topHud = new LinearLayout(this);
         topHud.setOrientation(LinearLayout.HORIZONTAL);
         topHud.setGravity(Gravity.CENTER_VERTICAL);
-        topHud.setPadding(dp(14), dp(16), dp(14), dp(14));
-        topHud.setBackgroundColor(0xAA0A0D12);
 
         statusPill = new TextView(this);
         statusPill.setText("Ready · " + transport.toUpperCase());
         statusPill.setTextColor(0xFFEEF2F7);
-        statusPill.setTextSize(13f);
+        statusPill.setTextSize(12.5f);
         statusPill.setTypeface(null, Typeface.BOLD);
-        statusPill.setBackground(pillBg(0xFF11161F, 0xFF283244));
-        statusPill.setPadding(dp(12), dp(6), dp(12), dp(6));
-        topHud.addView(statusPill);
-
-        View spacer = new View(this);
-        topHud.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        statusPill.setSingleLine(true);
+        statusPill.setEllipsize(TextUtils.TruncateAt.END);
+        statusPill.setBackground(pillBg(0xFF11161F, 0xFF283244, 999));
+        statusPill.setPadding(dp(11), dp(6), dp(11), dp(6));
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        statusLp.setMarginEnd(dp(8));
+        topHud.addView(statusPill, statusLp);
 
         statsPill = new TextView(this);
-        statsPill.setText("0.0 fps · 0 ms");
+        statsPill.setText("0 fps · 0 ms");
         statsPill.setTextColor(0xFFCBD5E1);
         statsPill.setTypeface(Typeface.MONOSPACE);
-        statsPill.setTextSize(12f);
-        statsPill.setPadding(0, 0, dp(10), 0);
+        statsPill.setTextSize(11f);
+        statsPill.setSingleLine(true);
+        statsPill.setPadding(0, 0, dp(8), 0);
         topHud.addView(statsPill);
 
-        Button btnSetup = makeDockButton("Setup", 0xFF18202D, 0xFFEEF2F7, 0xFF334155);
+        Button btnSetup = makeDockButton("Setup", 0xFF18202D, 0xFFEEF2F7, 0xFF475569, 12, 6);
+        btnSetup.setMinHeight(dp(34));
+        btnSetup.setMinimumHeight(dp(34));
         btnSetup.setOnClickListener(v -> showSettingsDialog());
         topHud.addView(btnSetup);
 
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
-        root.addView(topHud, topLp);
+        topContainer.addView(topHud, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Bottom dock
-        LinearLayout dock = new LinearLayout(this);
-        dock.setOrientation(LinearLayout.HORIZONTAL);
-        dock.setGravity(Gravity.CENTER);
-        dock.setPadding(dp(10), dp(16), dp(10), dp(22));
-        dock.setBackgroundColor(0xC00A0D12);
+        // Dismissible error banner (never pushes Setup off-screen!)
+        errorBanner = new LinearLayout(this);
+        errorBanner.setOrientation(LinearLayout.VERTICAL);
+        errorBanner.setBackground(pillBg(0xE67F1D1D, 0xFFF87171, 12));
+        errorBanner.setPadding(dp(12), dp(9), dp(12), dp(9));
+        errorBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        errLp.topMargin = dp(8);
 
-        Button btnFlip = makeDockButton("Flip", 0xFF18202D, 0xFFEEF2F7, 0xFF334155);
+        errorText = new TextView(this);
+        errorText.setTextColor(0xFFFEF2F2);
+        errorText.setTextSize(12.5f);
+        errorBanner.addView(errorText);
+
+        LinearLayout errActions = new LinearLayout(this);
+        errActions.setOrientation(LinearLayout.HORIZONTAL);
+        errActions.setGravity(Gravity.END);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = dp(6);
+
+        Button btnOpenSetup = makeDockButton("Switch to Wi-Fi / Setup", 0xFF38BDF8, 0xFF061826, 0, 10, 4);
+        btnOpenSetup.setMinHeight(dp(30));
+        btnOpenSetup.setMinimumHeight(dp(30));
+        btnOpenSetup.setTextSize(11.5f);
+        btnOpenSetup.setOnClickListener(v -> showSettingsDialog());
+
+        Button btnDismissErr = makeDockButton("Dismiss", 0x33FFFFFF, 0xFFFFFFFF, 0x66FFFFFF, 10, 4);
+        btnDismissErr.setMinHeight(dp(30));
+        btnDismissErr.setMinimumHeight(dp(30));
+        btnDismissErr.setTextSize(11.5f);
+        btnDismissErr.setOnClickListener(v -> errorBanner.setVisibility(View.GONE));
+
+        LinearLayout.LayoutParams dismissLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dismissLp.setMarginStart(dp(8));
+        errActions.addView(btnOpenSetup);
+        errActions.addView(btnDismissErr, dismissLp);
+        errorBanner.addView(errActions, actLp);
+        topContainer.addView(errorBanner, errLp);
+
+        root.addView(topContainer, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        // Bottom dock — all 5 buttons fit cleanly even on 360dp narrow screens
+        bottomDock = new LinearLayout(this);
+        bottomDock.setOrientation(LinearLayout.HORIZONTAL);
+        bottomDock.setGravity(Gravity.CENTER_VERTICAL);
+        bottomDock.setPadding(dp(8), dp(14), dp(8), dp(18));
+        bottomDock.setBackgroundColor(0xCC0A0D12);
+
+        Button btnFlip = makeDockButton("Flip", 0xFF18202D, 0xFFEEF2F7, 0xFF334155, 8, 8);
         btnFlip.setOnClickListener(v -> camera.flipCamera());
 
-        btnTorch = makeDockButton("Flash", 0xFF18202D, 0xFFEEF2F7, 0xFF334155);
+        btnTorch = makeDockButton("Flash", 0xFF18202D, 0xFFEEF2F7, 0xFF334155, 8, 8);
         btnTorch.setOnClickListener(v -> {
             torchOn = !torchOn;
             camera.setTorch(torchOn);
-            btnTorch.setText(torchOn ? "Flash On" : "Flash");
+            btnTorch.setText(torchOn ? "On" : "Flash");
         });
 
-        btnStream = makeDockButton("Start", 0xFF38BDF8, 0xFF061826, 0xFFF8FAFC);
+        btnStream = makeDockButton("Start", 0xFF38BDF8, 0xFF061826, 0xFFF8FAFC, 14, 12);
         btnStream.setTypeface(null, Typeface.BOLD);
-        btnStream.setPadding(dp(22), dp(14), dp(22), dp(14));
+        btnStream.setMinHeight(dp(48));
+        btnStream.setMinimumHeight(dp(48));
         btnStream.setOnClickListener(v -> {
             if (streaming) stopStreaming("Ready · " + transport.toUpperCase());
             else startStreaming();
         });
 
-        btnMic = makeDockButton("Mic", 0xFF18202D, 0xFFEEF2F7, 0xFF334155);
+        btnMic = makeDockButton("Mic", 0xFF18202D, 0xFFEEF2F7, 0xFF334155, 8, 8);
         btnMic.setOnClickListener(v -> {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_PERMS);
@@ -250,22 +335,23 @@ public class MainActivity extends Activity {
             syncMic();
         });
 
-        Button btnDim = makeDockButton("Dim", 0xFF18202D, 0xFFEEF2F7, 0xFF334155);
+        Button btnDim = makeDockButton("Dim", 0xFF18202D, 0xFFEEF2F7, 0xFF334155, 8, 8);
         btnDim.setOnClickListener(v -> dimOverlay.setVisibility(View.VISIBLE));
 
-        int gap = dp(6);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bLp.setMargins(gap, 0, gap, 0);
-        dock.addView(btnFlip, bLp);
-        dock.addView(btnTorch, bLp);
-        dock.addView(btnStream, bLp);
-        dock.addView(btnMic, bLp);
-        dock.addView(btnDim, bLp);
+        int gap = dp(4);
+        LinearLayout.LayoutParams smallLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        smallLp.setMargins(gap, 0, gap, 0);
+        LinearLayout.LayoutParams mainLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f);
+        mainLp.setMargins(gap, 0, gap, 0);
 
-        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        root.addView(dock, botLp);
+        bottomDock.addView(btnFlip, smallLp);
+        bottomDock.addView(btnTorch, smallLp);
+        bottomDock.addView(btnStream, mainLp);
+        bottomDock.addView(btnMic, smallLp);
+        bottomDock.addView(btnDim, smallLp);
+
+        root.addView(bottomDock, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
 
         // OLED Saver overlay
         dimOverlay = new FrameLayout(this);
@@ -281,7 +367,33 @@ public class MainActivity extends Activity {
         root.addView(dimOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Respect Android 15+ edge-to-edge system bar / cutout insets
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset = 0, botInset = 0, leftInset = 0, rightInset = 0;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets sys = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                topInset = sys.top;
+                botInset = sys.bottom;
+                leftInset = sys.left;
+                rightInset = sys.right;
+            } else {
+                topInset = insets.getSystemWindowInsetTop();
+                botInset = insets.getSystemWindowInsetBottom();
+                leftInset = insets.getSystemWindowInsetLeft();
+                rightInset = insets.getSystemWindowInsetRight();
+            }
+            topContainer.setPadding(dp(12) + leftInset, dp(10) + topInset, dp(12) + rightInset, dp(10));
+            bottomDock.setPadding(dp(8) + leftInset, dp(12), dp(8) + rightInset, dp(14) + botInset);
+            return insets;
+        });
+
         setContentView(root);
+    }
+
+    private void showErrorBanner(String msg) {
+        errorText.setText(msg);
+        errorBanner.setVisibility(View.VISIBLE);
     }
 
     private void ensurePermissions() {
@@ -307,9 +419,10 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int reqCode, String[] perms, int[] results) {
         super.onRequestPermissionsResult(reqCode, perms, results);
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            errorBanner.setVisibility(View.GONE);
             camera.start();
         } else {
-            Toast.makeText(this, "Camera permission is required", Toast.LENGTH_LONG).show();
+            showErrorBanner("Camera permission is required. Enable Camera in Android App Settings.");
         }
     }
 
@@ -334,12 +447,23 @@ public class MainActivity extends Activity {
         return scheme + "://" + h + ":" + port + "/ws/phone?" + q;
     }
 
+    private String friendlyDisconnectReason(String raw) {
+        if (raw == null) return "Connection lost.";
+        if ("usb".equals(transport) && raw.contains("ECONNREFUSED")) {
+            return "USB tunnel not active (127.0.0.1:" + port + " refused).\n"
+                    + "Make sure PhoneCamStudio.exe is running with USB debugging ON (adb reverse), "
+                    + "or tap Switch to Wi-Fi / Setup below.";
+        }
+        return "Could not connect to " + ("usb".equals(transport) ? "127.0.0.1" : host) + ":" + port + " — " + raw;
+    }
+
     private void startStreaming() {
+        errorBanner.setVisibility(View.GONE);
         streaming = true;
         btnStream.setText("Stop");
-        btnStream.setBackground(pillBg(0xFFEF4444, 0xFFFECACA));
+        btnStream.setBackground(pillBg(0xFFEF4444, 0xFFFECACA, 999));
         btnStream.setTextColor(Color.WHITE);
-        statusPill.setText("Connecting (" + transport.toUpperCase() + ")…");
+        statusPill.setText("Connecting…");
         camera.setStreaming(true);
 
         Intent svc = new Intent(this, StreamForegroundService.class);
@@ -358,7 +482,7 @@ public class MainActivity extends Activity {
                     hello.put("name", deviceName);
                     hello.put("platform", "android-native-sdk");
                     hello.put("transport", transport);
-                    hello.put("app_version", "1.0.0");
+                    hello.put("app_version", "1.0.1");
                     JSONObject caps = new JSONObject();
                     caps.put("torch", true);
                     caps.put("zoom", true);
@@ -369,6 +493,7 @@ public class MainActivity extends Activity {
                     ws.sendText(hello.toString());
                 } catch (Exception ignored) {}
                 mainHandler.post(() -> {
+                    errorBanner.setVisibility(View.GONE);
                     statusPill.setText("Live · " + transport.toUpperCase());
                     syncMic();
                     mainHandler.postDelayed(pingTask, 1500L);
@@ -383,7 +508,10 @@ public class MainActivity extends Activity {
             @Override
             public void onClose(String reason) {
                 mainHandler.post(() -> {
-                    if (streaming) stopStreaming("Offline: " + reason);
+                    if (streaming) {
+                        stopStreaming("Offline · " + transport.toUpperCase());
+                        showErrorBanner(friendlyDisconnectReason(reason));
+                    }
                 });
             }
         });
@@ -425,7 +553,7 @@ public class MainActivity extends Activity {
         if (s.has("torch")) {
             torchOn = s.optBoolean("torch", false);
             camera.setTorch(torchOn);
-            btnTorch.setText(torchOn ? "Flash On" : "Flash");
+            btnTorch.setText(torchOn ? "On" : "Flash");
         }
         if (s.has("mic_enabled")) {
             micOn = s.optBoolean("mic_enabled", false);
@@ -445,7 +573,7 @@ public class MainActivity extends Activity {
         }
         stopService(new Intent(this, StreamForegroundService.class));
         btnStream.setText("Start");
-        btnStream.setBackground(pillBg(0xFF38BDF8, 0xFFF8FAFC));
+        btnStream.setBackground(pillBg(0xFF38BDF8, 0xFFF8FAFC, 999));
         btnStream.setTextColor(0xFF061826);
         btnMic.setText("Mic");
         statusPill.setText(status);
@@ -479,7 +607,7 @@ public class MainActivity extends Activity {
         form.addView(etPort);
 
         EditText etToken = new EditText(this);
-        etToken.setHint("Pairing token (Wi-Fi)");
+        etToken.setHint("Pairing token (from Studio QR dialog)");
         etToken.setText(token);
         form.addView(etToken);
 
@@ -516,6 +644,7 @@ public class MainActivity extends Activity {
                             .putString("device_name", deviceName)
                             .putBoolean("trust_local_cert", trustLocalCert)
                             .apply();
+                    errorBanner.setVisibility(View.GONE);
                     statusPill.setText("Ready · " + transport.toUpperCase());
                     Toast.makeText(this, "Saved " + transport.toUpperCase() + " settings", Toast.LENGTH_SHORT).show();
                 })

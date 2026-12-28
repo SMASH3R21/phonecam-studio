@@ -3,7 +3,9 @@ package com.phonecam.studio;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.ImageFormat;
+import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
@@ -22,20 +24,27 @@ import android.util.Range;
 import android.util.Size;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.WindowManager;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Pure Camera2 hardware-JPEG streamer feeding TextureView preview and WebSocket packets.
+ * Pure Camera2 streamer using TEMPLATE_PREVIEW + separate preview/JPEG sizes,
+ * proper TextureView aspect-ratio transform, and surfaced errors (never silent black screen).
  */
 public class Camera2Streamer {
     public interface FrameCallback {
         void onJpeg(byte[] jpegBytes, int width, int height, int sensorOrientation, boolean rear);
     }
 
+    public interface ErrorCallback {
+        void onError(String message);
+    }
+
     private final Context context;
     private final TextureView textureView;
     private final FrameCallback callback;
+    private final ErrorCallback errorCallback;
     private final CameraManager manager;
 
     private HandlerThread bgThread;
@@ -45,6 +54,7 @@ public class Camera2Streamer {
     private CaptureRequest.Builder previewBuilder;
     private ImageReader jpegReader;
     private CameraCharacteristics activeChars;
+    private Size activePreviewSize;
 
     private volatile boolean rearCamera = true;
     private volatile boolean torchOn = false;
@@ -56,13 +66,24 @@ public class Camera2Streamer {
     private volatile float zoomRatio = 1.0f;
     private volatile float exposureEv = 0.0f;
     private volatile int sensorOrientation = 90;
+    private volatile boolean usePreviewOnlyFallback = false;
     private long lastEmitNs = 0L;
 
-    public Camera2Streamer(Context context, TextureView textureView, FrameCallback callback) {
+    public Camera2Streamer(
+            Context context,
+            TextureView textureView,
+            FrameCallback callback,
+            ErrorCallback errorCallback
+    ) {
         this.context = context;
         this.textureView = textureView;
         this.callback = callback;
+        this.errorCallback = errorCallback;
         this.manager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+    }
+
+    private void emitError(String msg) {
+        if (errorCallback != null) errorCallback.onError(msg);
     }
 
     public void start() {
@@ -71,15 +92,28 @@ public class Camera2Streamer {
             bgThread.start();
             bgHandler = new Handler(bgThread.getLooper());
         }
-        if (textureView.isAvailable()) {
+        textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                openCamera();
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {
+                if (activePreviewSize != null) configureTransform(w, h, activePreviewSize);
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                closeCamera();
+                return true;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture st) {}
+        });
+        if (textureView.isAvailable() && cameraDevice == null) {
             openCamera();
-        } else {
-            textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-                @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) { openCamera(); }
-                @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) {}
-                @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) { closeCamera(); return true; }
-                @Override public void onSurfaceTextureUpdated(SurfaceTexture st) {}
-            });
         }
     }
 
@@ -89,12 +123,14 @@ public class Camera2Streamer {
 
     public void flipCamera() {
         rearCamera = !rearCamera;
+        usePreviewOnlyFallback = false;
         reopen();
     }
 
     public void setFacing(boolean rear) {
         if (this.rearCamera != rear) {
             this.rearCamera = rear;
+            usePreviewOnlyFallback = false;
             reopen();
         }
     }
@@ -155,7 +191,7 @@ public class Camera2Streamer {
         try {
             session.capture(previewBuilder.build(), null, bgHandler);
             previewBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
-        } catch (CameraAccessException ignored) {}
+        } catch (CameraAccessException | IllegalStateException ignored) {}
     }
 
     private void reopen() {
@@ -176,36 +212,87 @@ public class Camera2Streamer {
         return list.length > 0 ? list[0] : null;
     }
 
-    private Size chooseBestSize(Size[] choices, int wantW, int wantH) {
+    private Size chooseBestSize(Size[] choices, int wantW, int wantH, int maxPixels) {
         if (choices == null || choices.length == 0) return new Size(1280, 720);
-        Size best = choices[0];
+        Size best = null;
         long bestDiff = Long.MAX_VALUE;
         for (Size s : choices) {
+            long px = (long) s.getWidth() * s.getHeight();
+            if (px > maxPixels) continue;
             long diff = Math.abs((long) s.getWidth() - wantW) + Math.abs((long) s.getHeight() - wantH);
             if (diff < bestDiff) {
                 bestDiff = diff;
                 best = s;
             }
         }
-        return best;
+        if (best != null) return best;
+        return choices[0];
+    }
+
+    private void configureTransform(int viewWidth, int viewHeight, Size bufferSize) {
+        if (viewWidth <= 0 || viewHeight <= 0 || bufferSize == null) return;
+        WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+        int rotation = wm != null && wm.getDefaultDisplay() != null ? wm.getDefaultDisplay().getRotation() : Surface.ROTATION_0;
+
+        Matrix matrix = new Matrix();
+        RectF viewRect = new RectF(0, 0, viewWidth, viewHeight);
+        RectF bufRect = new RectF(0, 0, bufferSize.getHeight(), bufferSize.getWidth());
+        float cx = viewRect.centerX();
+        float cy = viewRect.centerY();
+
+        if (Surface.ROTATION_90 == rotation || Surface.ROTATION_270 == rotation) {
+            bufRect.offset(cx - bufRect.centerX(), cy - bufRect.centerY());
+            matrix.setRectToRect(viewRect, bufRect, Matrix.ScaleToFit.FILL);
+            float scale = Math.max(
+                    (float) viewHeight / bufferSize.getHeight(),
+                    (float) viewWidth / bufferSize.getWidth()
+            );
+            matrix.postScale(scale, scale, cx, cy);
+            matrix.postRotate(90 * (rotation - 2), cx, cy);
+        } else {
+            // Portrait: preserve aspect ratio cleanly inside TextureView (center-crop)
+            float bufAspect = (float) bufferSize.getHeight() / Math.max(1f, bufferSize.getWidth());
+            float viewAspect = (float) viewWidth / Math.max(1f, viewHeight);
+            float scaleX = 1f, scaleY = 1f;
+            if (bufAspect > viewAspect) {
+                scaleX = bufAspect / viewAspect;
+            } else {
+                scaleY = viewAspect / bufAspect;
+            }
+            matrix.setScale(scaleX, scaleY, cx, cy);
+            if (Surface.ROTATION_180 == rotation) {
+                matrix.postRotate(180, cx, cy);
+            }
+        }
+        textureView.post(() -> textureView.setTransform(matrix));
     }
 
     @SuppressLint("MissingPermission")
     private void openCamera() {
+        if (bgHandler == null) return;
         try {
             String camId = pickCameraId();
-            if (camId == null) return;
+            if (camId == null) {
+                emitError("No camera found on this device.");
+                return;
+            }
             activeChars = manager.getCameraCharacteristics(camId);
             Integer ori = activeChars.get(CameraCharacteristics.SENSOR_ORIENTATION);
             sensorOrientation = ori != null ? ori : 90;
 
             StreamConfigurationMap map = activeChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-            Size chosen = map != null
-                    ? chooseBestSize(map.getOutputSizes(ImageFormat.JPEG), targetWidth, targetHeight)
-                    : new Size(targetWidth, targetHeight);
+            int maxPx = targetWidth * targetHeight + 100_000;
+            Size previewSize = map != null
+                    ? chooseBestSize(map.getOutputSizes(SurfaceTexture.class), targetWidth, targetHeight, 1920 * 1080)
+                    : new Size(1280, 720);
+            Size jpegSize = map != null
+                    ? chooseBestSize(map.getOutputSizes(ImageFormat.JPEG), targetWidth, targetHeight, Math.max(1280 * 720, maxPx))
+                    : new Size(1280, 720);
+            activePreviewSize = previewSize;
+            configureTransform(textureView.getWidth(), textureView.getHeight(), previewSize);
 
             if (jpegReader != null) jpegReader.close();
-            jpegReader = ImageReader.newInstance(chosen.getWidth(), chosen.getHeight(), ImageFormat.JPEG, 2);
+            jpegReader = ImageReader.newInstance(jpegSize.getWidth(), jpegSize.getHeight(), ImageFormat.JPEG, 2);
             jpegReader.setOnImageAvailableListener(reader -> {
                 Image img = reader.acquireLatestImage();
                 if (img == null) return;
@@ -229,49 +316,74 @@ public class Camera2Streamer {
                 @Override
                 public void onOpened(CameraDevice device) {
                     cameraDevice = device;
-                    createSession(chosen);
+                    createSession(previewSize);
                 }
+
                 @Override
                 public void onDisconnected(CameraDevice device) {
                     device.close();
                     cameraDevice = null;
+                    emitError("Camera disconnected.");
                 }
+
                 @Override
                 public void onError(CameraDevice device, int error) {
                     device.close();
                     cameraDevice = null;
+                    emitError("Camera hardware error (code " + error + "). Close other camera apps and retry.");
                 }
             }, bgHandler);
-        } catch (Exception ignored) {}
+        } catch (SecurityException se) {
+            emitError("Camera permission denied. Allow Camera access in Android Settings.");
+        } catch (Exception e) {
+            emitError("Camera open failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        }
     }
 
     private void createSession(Size previewSize) {
         try {
             SurfaceTexture st = textureView.getSurfaceTexture();
-            if (st == null || cameraDevice == null || jpegReader == null) return;
+            if (st == null || cameraDevice == null) return;
             st.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
             Surface previewSurface = new Surface(st);
-            Surface jpegSurface = jpegReader.getSurface();
 
-            previewBuilder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+            previewBuilder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             previewBuilder.addTarget(previewSurface);
-            previewBuilder.addTarget(jpegSurface);
+            java.util.List<Surface> targets;
+            if (!usePreviewOnlyFallback && jpegReader != null) {
+                Surface jpegSurface = jpegReader.getSurface();
+                previewBuilder.addTarget(jpegSurface);
+                targets = Arrays.asList(previewSurface, jpegSurface);
+            } else {
+                targets = Arrays.asList(previewSurface);
+            }
             applyControlsToBuilder(previewBuilder);
 
             cameraDevice.createCaptureSession(
-                    Arrays.asList(previewSurface, jpegSurface),
+                    targets,
                     new CameraCaptureSession.StateCallback() {
                         @Override
                         public void onConfigured(CameraCaptureSession s) {
                             session = s;
                             updateRepeatingRequest();
                         }
+
                         @Override
-                        public void onConfigureFailed(CameraCaptureSession s) {}
+                        public void onConfigureFailed(CameraCaptureSession s) {
+                            if (!usePreviewOnlyFallback) {
+                                usePreviewOnlyFallback = true;
+                                emitError("Camera JPEG stream unsupported at this size; retrying preview mode.");
+                                createSession(previewSize);
+                            } else {
+                                emitError("Camera session configuration failed.");
+                            }
+                        }
                     },
                     bgHandler
             );
-        } catch (CameraAccessException ignored) {}
+        } catch (Exception e) {
+            emitError("Camera session error: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()));
+        }
     }
 
     private void applyControlsToBuilder(CaptureRequest.Builder builder) {
