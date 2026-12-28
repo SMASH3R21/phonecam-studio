@@ -1,0 +1,68 @@
+name: Build SimpleCam (exe + apk)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["simple-v*"]
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install aiohttp pillow numpy pyvirtualcam pyinstaller
+      - run: >
+          pyinstaller --noconfirm --clean --onefile --name SimpleCam
+          --distpath dist
+          simple/pc/simplecam_pc.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleCam-Windows
+          path: dist/SimpleCam.exe
+
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Ensure Android SDK 35
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - run: bash simple/android/build_apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleCam-Android
+          path: dist/SimpleCam.apk
+
+  publish:
+    needs: [windows-exe, android-apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish SimpleCam Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          mkdir -p upload
+          cp artifacts/SimpleCam-Windows/SimpleCam.exe upload/
+          cp artifacts/SimpleCam-Android/SimpleCam.apk upload/
+          ls -lh upload/
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "SimpleCam $TAG (Easy Setup)" --notes "Just 2 files — no complicated setup:
+          1. Run **SimpleCam.exe** on your Windows PC.
+          2. Install **SimpleCam.apk** on your Android phone and tap **CONNECT**."
+          gh release upload "$TAG" upload/* --clobber
