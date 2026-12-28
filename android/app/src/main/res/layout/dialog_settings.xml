@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/studio_surface">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <RadioGroup
+            android:id="@+id/rgTransport"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:layout_marginBottom="12dp">
+
+            <RadioButton
+                android:id="@+id/rbUsb"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="USB (ADB 127.0.0.1)"
+                android:textColor="@color/studio_text" />
+
+            <RadioButton
+                android:id="@+id/rbWifi"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Wi-Fi LAN (WSS)"
+                android:textColor="@color/studio_text" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Desktop Host IP (ignored in USB mode)"
+            android:textColor="@color/studio_text_muted"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etHost"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:hint="192.168.1.10"
+            android:inputType="textUri"
+            android:textColor="@color/studio_text"
+            android:textColorHint="@color/studio_text_muted" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Port (8765 USB / 8766 Wi-Fi WSS)"
+            android:textColor="@color/studio_text_muted"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etPort"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:inputType="number"
+            android:textColor="@color/studio_text" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Pairing Token (from Studio QR dialog)"
+            android:textColor="@color/studio_text_muted"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:hint="Optional for USB"
+            android:inputType="text"
+            android:textColor="@color/studio_text"
+            android:textColorHint="@color/studio_text_muted" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Device Name"
+            android:textColor="@color/studio_text_muted"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:textColor="@color/studio_text" />
+
+        <CheckBox
+            android:id="@+id/cbTrustLocalCert"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Trust local self-signed LAN certificate (Wi-Fi WSS)"
+            android:textColor="@color/studio_text" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.PhoneCamStudio" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/studio_accent</item>
+        <item name="colorOnPrimary">@color/studio_accent_ink</item>
+        <item name="android:windowBackground">@color/studio_bg</item>
+        <item name="android:statusBarColor">@color/studio_bg</item>
+        <item name="android:navigationBarColor">@color/studio_bg</item>
+    </style>
+</resources>

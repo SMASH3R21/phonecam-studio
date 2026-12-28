@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PhoneCam OBS Viewer</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #000;
+      inline-size: 100%;
+      block-size: 100%;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+    }
+    canvas {
+      inline-size: 100%;
+      block-size: 100%;
+      object-fit: contain;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="viewer-canvas" width="1280" height="720" aria-label="PhoneCam clean output feed"></canvas>
+  <script type="module">
+    import { MsgType, decodePacket } from "/assets/shared/protocol.js";
+
+    const canvas = document.getElementById("viewer-canvas");
+    const ctx = canvas.getContext("2d");
+    let busy = false;
+    let queued = null;
+
+    async function drawNext() {
+      if (!queued) { busy = false; return; }
+      busy = true;
+      const bytes = queued;
+      queued = null;
+      try {
+        const bmp = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+      } catch {}
+      if (queued) queueMicrotask(drawNext); else busy = false;
+    }
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${proto}//${location.host}/ws/studio`);
+      ws.binaryType = "arraybuffer";
+      ws.onmessage = (ev) => {
+        if (!(ev.data instanceof ArrayBuffer)) return;
+        const pkt = decodePacket(ev.data);
+        if (pkt && pkt.msgType === MsgType.VIDEO_JPEG) {
+          queued = pkt.payload;
+          if (!busy) void drawNext();
+        }
+      };
+      ws.onclose = () => setTimeout(connect, 1200);
+    }
+    connect();
+  </script>
+</body>
+</html>

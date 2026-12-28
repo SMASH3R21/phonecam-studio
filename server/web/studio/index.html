@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="PhoneCam Studio desktop hub for USB and Wi-Fi phone-as-webcam streaming, camera controls, audio metering, and virtual camera routing.">
+  <title>PhoneCam Studio — USB &amp; Wi-Fi Webcam Hub</title>
+  <link rel="stylesheet" href="/assets/shared/tokens.css">
+  <link rel="stylesheet" href="/assets/studio/studio.css">
+</head>
+<body>
+  <a href="#main-stage" class="skip-link visually-hidden">Skip to live camera preview</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" role="img" aria-label="PhoneCam Studio" viewBox="0 0 28 28" width="26" height="26">
+        <rect x="2" y="5" width="24" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <circle cx="14" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <circle cx="21" cy="9.5" r="1.4" fill="currentColor"/>
+      </svg>
+      <div>
+        <h1 class="brand-title">PhoneCam Studio</h1>
+      </div>
+      <span id="signal-badge" class="status-pill status-idle" role="status" aria-live="polite">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4" fill="currentColor"/></svg>
+        <span id="signal-text">Waiting for phone</span>
+      </span>
+    </div>
+
+    <nav class="topbar-actions" aria-label="Primary actions">
+      <button id="btn-pair" type="button" class="studio-btn btn-primary">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zm4 4h3v3h-3zm0-4h3m-7 7h3"/>
+        </svg>
+        <span>Pair Phone</span>
+      </button>
+      <button id="btn-test-pattern" type="button" class="studio-btn" aria-pressed="false">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M12 4v16M17 4v16"/>
+        </svg>
+        <span>Test Signal</span>
+      </button>
+      <button id="btn-snapshot" type="button" class="studio-btn">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M4 8h3l2-3h6l2 3h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/>
+          <circle cx="12" cy="14" r="3.5"/>
+        </svg>
+        <span>Snapshot</span>
+      </button>
+      <button id="btn-record" type="button" class="studio-btn" aria-pressed="false">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5" fill="currentColor"/></svg>
+        <span id="record-label">Record</span>
+      </button>
+      <button id="btn-outputs" type="button" class="studio-btn">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+        </svg>
+        <span>Outputs &amp; Setup</span>
+      </button>
+      <button id="btn-theme" type="button" class="studio-btn btn-icon" aria-label="Toggle light or dark theme">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/>
+        </svg>
+      </button>
+    </nav>
+  </header>
+
+  <div class="workspace">
+    <main id="main-stage" class="stage-column" tabindex="-1">
+      <div class="preview-shell">
+        <canvas id="preview-canvas" width="1280" height="720" aria-label="Live phone camera preview. Click anywhere on the feed to trigger tap-to-focus."></canvas>
+        <div id="focus-reticle" class="focus-reticle" hidden aria-hidden="true"></div>
+
+        <div id="empty-overlay" class="empty-overlay">
+          <svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="18" r="1"/><path d="M10 5h4"/>
+          </svg>
+          <h2>Connect your phone via USB or Wi-Fi</h2>
+          <p>Works with any Android or iPhone browser (PWA) and our native Android CameraX app.</p>
+          <div class="empty-actions">
+            <button id="empty-pair-wifi" type="button" class="studio-btn btn-primary">Pair via Wi-Fi QR</button>
+            <button id="empty-usb-btn" type="button" class="studio-btn">Connect USB (ADB)</button>
+            <button id="empty-test-btn" type="button" class="studio-btn">Preview Test Signal</button>
+          </div>
+        </div>
+
+        <div class="hud-strip" aria-label="Stream telemetry">
+          <div class="hud-item"><span class="hud-label">SOURCE</span><span id="hud-source" class="hud-val">Idle</span></div>
+          <div class="hud-item"><span class="hud-label">LINK</span><span id="hud-transport" class="hud-val">—</span></div>
+          <div class="hud-item"><span class="hud-label">RES</span><span id="hud-res" class="hud-val tabular">0×0</span></div>
+          <div class="hud-item"><span class="hud-label">FPS</span><span id="hud-fps" class="hud-val tabular">0.0</span></div>
+          <div class="hud-item"><span class="hud-label">LATENCY</span><span id="hud-rtt" class="hud-val tabular">0 ms</span></div>
+          <div class="hud-item"><span class="hud-label">BITRATE</span><span id="hud-mbps" class="hud-val tabular">0.0 Mbps</span></div>
+          <div class="hud-item"><span class="hud-label">DROPPED</span><span id="hud-dropped" class="hud-val tabular">0</span></div>
+        </div>
+      </div>
+
+      <section class="audio-bar" aria-label="Microphone audio bridge">
+        <div class="audio-left">
+          <button id="btn-mic-mute" type="button" class="studio-btn btn-sm" aria-pressed="false">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>
+            </svg>
+            <span id="mic-mute-label">Mic Live</span>
+          </button>
+          <label class="switch-row compact" for="toggle-mic-stream">
+            <span>Stream Phone Mic</span>
+            <input id="toggle-mic-stream" type="checkbox" switch>
+          </label>
+        </div>
+
+        <div class="meter-wrap">
+          <div class="meter-track" role="meter" aria-label="Microphone input level" aria-valuemin="-60" aria-valuemax="0" aria-valuenow="-60" id="audio-meter-role">
+            <div id="audio-meter-fill" class="meter-fill"></div>
+            <div id="audio-meter-peak" class="meter-peak"></div>
+          </div>
+          <span id="audio-dbfs" class="mono-sm tabular">-60.0 dB</span>
+          <span id="audio-clip" class="clip-badge" hidden>CLIP</span>
+        </div>
+
+        <div class="audio-right">
+          <label for="slider-mic-gain" class="inline-label">Gain <span id="val-mic-gain" class="tabular">100%</span></label>
+          <input id="slider-mic-gain" type="range" class="studio-slider" min="0" max="3" step="0.05" value="1">
+        </div>
+      </section>
+    </main>
+
+    <aside class="inspector scroller" aria-label="Camera and device controls">
+      <div class="tab-bar" role="tablist" aria-label="Control panels">
+        <button role="tab" id="tab-sources" aria-selected="true" aria-controls="panel-sources" class="tab-btn">Sources</button>
+        <button role="tab" id="tab-camera" aria-selected="false" aria-controls="panel-camera" class="tab-btn">Camera</button>
+        <button role="tab" id="tab-image" aria-selected="false" aria-controls="panel-image" class="tab-btn">Image</button>
+      </div>
+
+      <section id="panel-sources" role="tabpanel" aria-labelledby="tab-sources" class="panel-body">
+        <div class="group">
+          <div class="group-head">
+            <h2>Active Cameras</h2>
+            <span id="device-count" class="count-tag tabular">0</span>
+          </div>
+          <ul id="device-list" class="device-list">
+            <li class="empty-row">No phone connected yet.</li>
+          </ul>
+        </div>
+
+        <div class="group">
+          <div class="group-head">
+            <h2>USB Direct Link</h2>
+            <button id="btn-usb-refresh" type="button" class="studio-btn btn-xs">Tunnel ADB</button>
+          </div>
+          <ul id="usb-list" class="device-list">
+            <li class="empty-row">Scanning for Android ADB &amp; iOS USB devices…</li>
+          </ul>
+          <p id="usb-status-msg" class="hint-text"></p>
+        </div>
+
+        <div class="group">
+          <div class="group-head">
+            <h2>Virtual Webcam Output</h2>
+            <span id="vcam-state-tag" class="mini-tag">Standby</span>
+          </div>
+          <label class="switch-row" for="toggle-vcam">
+            <span>Enable OS Virtual Camera</span>
+            <input id="toggle-vcam" type="checkbox" switch checked>
+          </label>
+          <p id="vcam-detail" class="hint-text"></p>
+        </div>
+
+        <div class="group">
+          <div class="group-head">
+            <h2>Virtual Audio Output</h2>
+          </div>
+          <label for="select-audio-device" class="field-label">Route Mic To Device (VB-Cable / BlackHole / Null-Sink)</label>
+          <div class="row-inline">
+            <select id="select-audio-device" class="studio-select">
+              <option value="">No OS output driver detected</option>
+            </select>
+            <button id="btn-audio-out" type="button" class="studio-btn btn-sm" aria-pressed="false">Route</button>
+          </div>
+          <p id="audio-detail" class="hint-text"></p>
+        </div>
+      </section>
+
+      <section id="panel-camera" role="tabpanel" aria-labelledby="tab-camera" class="panel-body" hidden>
+        <div class="group">
+          <h2>Lens &amp; Capture</h2>
+          <div class="seg-row" role="group" aria-label="Camera facing direction">
+            <button id="btn-facing-env" type="button" class="studio-btn seg-btn" aria-pressed="true">Rear</button>
+            <button id="btn-facing-user" type="button" class="studio-btn seg-btn" aria-pressed="false">Front</button>
+          </div>
+
+          <label for="select-camera-id" class="field-label">Specific Camera Lens</label>
+          <select id="select-camera-id" class="studio-select">
+            <option value="">Auto (Default Lens)</option>
+          </select>
+
+          <div class="grid-2">
+            <div>
+              <label for="select-res" class="field-label">Resolution</label>
+              <select id="select-res" class="studio-select">
+                <option value="480p">480p (854×480)</option>
+                <option value="720p" selected>720p (1280×720)</option>
+                <option value="1080p">1080p (1920×1080)</option>
+                <option value="4k">4K (3840×2160)</option>
+              </select>
+            </div>
+            <div>
+              <label for="select-fps" class="field-label">Frame Rate</label>
+              <select id="select-fps" class="studio-select">
+                <option value="15">15 fps</option>
+                <option value="30" selected>30 fps</option>
+                <option value="60">60 fps</option>
+              </select>
+            </div>
+          </div>
+
+          <label class="switch-row" for="toggle-torch">
+            <span>Torch / Flash LED</span>
+            <input id="toggle-torch" type="checkbox" switch>
+          </label>
+        </div>
+
+        <div class="group">
+          <h2>Optics &amp; Compression</h2>
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-zoom">Zoom</label>
+              <output id="val-zoom" for="slider-zoom" class="tabular">1.0× </output>
+            </div>
+            <input id="slider-zoom" type="range" class="studio-slider" min="1" max="5" step="0.1" value="1">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-exposure">Exposure Bias</label>
+              <output id="val-exposure" for="slider-exposure" class="tabular">0.0 EV</output>
+            </div>
+            <input id="slider-exposure" type="range" class="studio-slider" min="-2" max="2" step="0.1" value="0">
+          </div>
+
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-quality">Stream Quality (JPEG)</label>
+              <output id="val-quality" for="slider-quality" class="tabular">80%</output>
+            </div>
+            <input id="slider-quality" type="range" class="studio-slider" min="35" max="95" step="1" value="80">
+          </div>
+          <p class="hint-text">Tip: Click directly on the live video preview to set tap-to-focus on supported phones.</p>
+        </div>
+      </section>
+
+      <section id="panel-image" role="tabpanel" aria-labelledby="tab-image" class="panel-body" hidden>
+        <div class="group">
+          <div class="group-head">
+            <h2>Orientation &amp; Framing</h2>
+          </div>
+          <div class="seg-row" role="group" aria-label="Rotation degrees">
+            <button type="button" class="studio-btn seg-btn rot-btn" data-rot="0" aria-pressed="true">0°</button>
+            <button type="button" class="studio-btn seg-btn rot-btn" data-rot="90" aria-pressed="false">90°</button>
+            <button type="button" class="studio-btn seg-btn rot-btn" data-rot="180" aria-pressed="false">180°</button>
+            <button type="button" class="studio-btn seg-btn rot-btn" data-rot="270" aria-pressed="false">270°</button>
+          </div>
+          <label class="switch-row" for="toggle-mirror">
+            <span>Mirror Horizontal</span>
+            <input id="toggle-mirror" type="checkbox" switch>
+          </label>
+          <label for="select-fit" class="field-label">Virtual Cam Scaling</label>
+          <select id="select-fit" class="studio-select">
+            <option value="cover">Cover (fill 16:9 frame)</option>
+            <option value="contain">Contain (letterbox full sensor)</option>
+          </select>
+        </div>
+
+        <div class="group">
+          <div class="group-head">
+            <h2>Color Grade</h2>
+            <button id="btn-reset-color" type="button" class="studio-btn btn-xs">Reset</button>
+          </div>
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-brightness">Brightness</label>
+              <output id="val-brightness" for="slider-brightness" class="tabular">100%</output>
+            </div>
+            <input id="slider-brightness" type="range" class="studio-slider" min="0.4" max="2" step="0.05" value="1">
+          </div>
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-contrast">Contrast</label>
+              <output id="val-contrast" for="slider-contrast" class="tabular">100%</output>
+            </div>
+            <input id="slider-contrast" type="range" class="studio-slider" min="0.4" max="2" step="0.05" value="1">
+          </div>
+          <div class="slider-field">
+            <div class="slider-meta">
+              <label for="slider-saturation">Saturation</label>
+              <output id="val-saturation" for="slider-saturation" class="tabular">100%</output>
+            </div>
+            <input id="slider-saturation" type="range" class="studio-slider" min="0" max="2" step="0.05" value="1">
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- Pair Phone Modal -->
+  <dialog id="dialog-pair" class="studio-dialog" closedby="any" aria-labelledby="pair-dialog-title">
+    <div class="dialog-head">
+      <h2 id="pair-dialog-title">Pair Your Phone</h2>
+      <button type="button" class="studio-btn btn-sm" data-close-dialog="dialog-pair">Close</button>
+    </div>
+    <div class="dialog-body pair-grid">
+      <div class="qr-column">
+        <div class="seg-row" role="group" aria-label="QR pairing mode">
+          <button id="qr-mode-wifi" type="button" class="studio-btn seg-btn" aria-pressed="true">Wi-Fi (HTTPS)</button>
+          <button id="qr-mode-usb" type="button" class="studio-btn seg-btn" aria-pressed="false">USB (Local)</button>
+        </div>
+        <div class="qr-frame">
+          <img id="pair-qr-img" src="/api/qr.png?mode=wifi" alt="QR code to open PhoneCam sender on your phone" width="220" height="220">
+        </div>
+        <div class="url-copy-row">
+          <code id="pair-url-text" class="url-code">Loading…</code>
+          <button id="btn-copy-pair-url" type="button" class="studio-btn btn-xs">Copy</button>
+        </div>
+        <div class="row-inline">
+          <label for="select-lan-ip" class="inline-label">Interface</label>
+          <select id="select-lan-ip" class="studio-select"></select>
+          <button id="btn-rotate-token" type="button" class="studio-btn btn-xs">New Token</button>
+        </div>
+      </div>
+
+      <div class="instructions-column">
+        <h3>Wi-Fi (Android &amp; iPhone)</h3>
+        <ol class="step-list">
+          <li>Connect your phone and computer to the same Wi-Fi network.</li>
+          <li>Scan the QR code to open the PhoneCam PWA camera sender.</li>
+          <li>On the first HTTPS visit, tap <strong>Advanced → Proceed</strong> (or install our optional root CA below for zero warnings).</li>
+        </ol>
+        <h3>USB Cable (Lowest Latency)</h3>
+        <ol class="step-list">
+          <li><strong>Android:</strong> Enable USB Debugging, plug in cable — Studio auto-runs <code>adb reverse</code>. Then open <code id="usb-url-hint">http://127.0.0.1:8765/phone?transport=usb</code> on the phone or use our native Android app.</li>
+          <li><strong>iPhone (iOS):</strong> Install <code>libimobiledevice</code> and run <code id="ios-cmd-hint">iproxy -R 8765:8765</code>, then open the USB URL in Safari.</li>
+        </ol>
+        <div class="download-row">
+          <a id="link-ca-cert" href="/api/cert/ca.pem" class="studio-btn btn-sm" download>Download Root CA (.pem)</a>
+          <a id="link-android-apk" href="/api/download/android-apk" class="studio-btn btn-sm btn-primary" hidden>Download Android APK</a>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Outputs & Setup Modal -->
+  <dialog id="dialog-outputs" class="studio-dialog" closedby="any" aria-labelledby="outputs-dialog-title">
+    <div class="dialog-head">
+      <h2 id="outputs-dialog-title">Outputs &amp; App Integrations</h2>
+      <button type="button" class="studio-btn btn-sm" data-close-dialog="dialog-outputs">Close</button>
+    </div>
+    <div class="dialog-body outputs-stack">
+      <div class="output-item">
+        <h3>System-Wide Virtual Webcam (Zoom, Meet, Discord, Teams)</h3>
+        <p id="out-vcam-text">Checking virtual webcam driver…</p>
+        <ul class="bullet-list">
+          <li><strong>Windows:</strong> <code>pip install pyvirtualcam</code> + OBS Studio (click Start/Stop Virtual Camera once) or UnityCapture.</li>
+          <li><strong>macOS:</strong> <code>pip install pyvirtualcam</code> + OBS Studio (macOS Virtual Camera).</li>
+          <li><strong>Linux:</strong> Run <code>bash scripts/setup_vcam_linux.sh</code> to load <code>v4l2loopback</code> + <code>pip install pyvirtualcam</code>.</li>
+        </ul>
+      </div>
+      <div class="output-item">
+        <h3>OBS / VLC / Browser Source URLs</h3>
+        <div class="feed-row">
+          <span>Chromeless OBS Browser Source</span>
+          <a id="link-obs-viewer" href="/viewer" target="_blank" rel="noopener" class="mono-link">/viewer</a>
+        </div>
+        <div class="feed-row">
+          <span>Raw MJPEG Stream (OBS Media Source / VLC / FFmpeg)</span>
+          <a id="link-mjpeg" href="/stream.mjpg" target="_blank" rel="noopener" class="mono-link">/stream.mjpg</a>
+        </div>
+        <div class="feed-row">
+          <span>Latest JPEG Snapshot</span>
+          <a id="link-snapshot" href="/snapshot.jpg" target="_blank" rel="noopener" class="mono-link">/snapshot.jpg</a>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="/assets/studio/studio.js"></script>
+</body>
+</html>

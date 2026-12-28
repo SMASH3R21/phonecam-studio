@@ -1,0 +1,27 @@
+# Python
+server/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+*.keystore
+*.jks
+
+# Local build artifacts
+build/
+dist/
+*.idsig
+
+# Local generated TLS certs & tokens
+.phonecam-studio/
+*.pem
+*.key
+
+# OS noise
+.DS_Store
+Thumbs.db

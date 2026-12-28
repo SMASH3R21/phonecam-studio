@@ -1,0 +1,87 @@
+name: Build PhoneCam Studio Releases
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r server/requirements.txt pyinstaller pyvirtualcam sounddevice
+      - run: >
+          pyinstaller --noconfirm --clean --onefile --name PhoneCamStudio
+          --paths server
+          --add-data "server/web;web"
+          --collect-all zeroconf
+          --collect-all qrcode
+          --distpath dist
+          server/run_entry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCamStudio-windows-x64
+          path: dist/PhoneCamStudio.exe
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r server/requirements.txt pyinstaller
+      - run: >
+          pyinstaller --noconfirm --clean --onefile --name phonecam-studio
+          --paths server
+          --add-data "server/web:web"
+          --collect-all zeroconf
+          --collect-all qrcode
+          --distpath dist
+          server/run_entry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCamStudio-linux-x64
+          path: dist/phonecam-studio
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r server/requirements.txt pyinstaller
+      - run: >
+          pyinstaller --noconfirm --clean --onefile --name PhoneCamStudio-macos
+          --paths server
+          --add-data "server/web:web"
+          --collect-all zeroconf
+          --collect-all qrcode
+          --distpath dist
+          server/run_entry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCamStudio-macos
+          path: dist/PhoneCamStudio-macos
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - run: bash android-standalone/build_apk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneCamStudio-android-apk
+          path: dist/PhoneCamStudio-debug.apk

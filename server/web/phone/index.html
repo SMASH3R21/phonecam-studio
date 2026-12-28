@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0d12">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>PhoneCam Sender</title>
+  <link rel="manifest" href="/assets/phone/manifest.webmanifest">
+  <link rel="icon" href="/assets/phone/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/shared/tokens.css">
+  <link rel="stylesheet" href="/assets/phone/phone.css">
+</head>
+<body>
+  <main class="phone-app">
+    <video id="camera-video" playsinline autoplay muted aria-label="Phone camera viewfinder"></video>
+    <canvas id="capture-canvas" hidden></canvas>
+
+    <div class="hud-top">
+      <div class="conn-pill" id="conn-pill" role="status" aria-live="polite">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="conn-text">Ready</span>
+      </div>
+      <div class="stats-pill tabular" id="stats-pill">0 fps · 0 ms</div>
+      <button id="btn-settings" type="button" class="icon-btn" aria-label="Open connection and quality settings">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.8 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+    <div class="hud-bottom">
+      <div class="control-dock">
+        <button id="btn-flip" type="button" class="dock-btn" aria-label="Switch front or rear camera">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5l2-2h2l2 2h5a2 2 0 0 1 2 2v4"/><path d="M17 17v5m-3-3 3 3 3-3M21 15v-2a3 3 0 0 0-3-3h-2"/>
+          </svg>
+          <span>Flip</span>
+        </button>
+
+        <button id="btn-torch" type="button" class="dock-btn" aria-pressed="false" aria-label="Toggle torch flash">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>
+          </svg>
+          <span>Flash</span>
+        </button>
+
+        <button id="btn-stream" type="button" class="stream-btn" aria-pressed="false">
+          <span class="stream-ring" aria-hidden="true"></span>
+          <span id="stream-btn-label">Start</span>
+        </button>
+
+        <button id="btn-mic" type="button" class="dock-btn" aria-pressed="false" aria-label="Toggle phone microphone streaming">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>
+          </svg>
+          <span>Mic</span>
+        </button>
+
+        <button id="btn-dim" type="button" class="dock-btn" aria-label="Enable OLED battery saver dim mode">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span>Dim</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="dim-overlay" class="dim-overlay" hidden>
+      <button id="btn-wake" type="button" class="wake-btn">
+        Streaming in battery saver mode · Tap to show viewfinder
+      </button>
+    </div>
+  </main>
+
+  <dialog id="dialog-settings" class="sheet-dialog" closedby="any" aria-labelledby="sheet-title">
+    <div class="sheet-head">
+      <h2 id="sheet-title">Stream Settings</h2>
+      <button id="btn-close-settings" type="button" class="icon-btn" aria-label="Close settings">✕</button>
+    </div>
+    <div class="sheet-body">
+      <label class="field-group">
+        <span>Device Name</span>
+        <input id="input-name" type="text" class="sheet-input" maxlength="40" placeholder="My Phone">
+      </label>
+      <label class="field-group">
+        <span>Desktop Hub URL (auto-filled via QR/USB)</span>
+        <input id="input-ws-url" type="url" class="sheet-input" autocomplete="off">
+      </label>
+      <label class="field-group">
+        <span>Camera Lens</span>
+        <select id="select-lens" class="sheet-input"></select>
+      </label>
+      <div class="row-2">
+        <label class="field-group">
+          <span>Resolution</span>
+          <select id="select-res" class="sheet-input">
+            <option value="480p">480p</option>
+            <option value="720p" selected>720p</option>
+            <option value="1080p">1080p</option>
+          </select>
+        </label>
+        <label class="field-group">
+          <span>FPS</span>
+          <select id="select-fps" class="sheet-input">
+            <option value="15">15 fps</option>
+            <option value="30" selected>30 fps</option>
+            <option value="60">60 fps</option>
+          </select>
+        </label>
+      </div>
+      <label class="field-group">
+        <span>JPEG Quality: <strong id="val-quality">80%</strong></span>
+        <input id="slider-quality" type="range" class="studio-slider" min="35" max="95" value="80">
+      </label>
+    </div>
+  </dialog>
+
+  <script type="module" src="/assets/phone/phone.js"></script>
+</body>
+</html>

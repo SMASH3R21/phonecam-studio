@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">PhoneCam Studio</string>
+    <string name="status_ready">Ready</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_flip">Flip</string>
+    <string name="btn_flash">Flash</string>
+    <string name="btn_mic">Mic</string>
+    <string name="btn_dim">Dim</string>
+    <string name="btn_settings">Connection settings</string>
+    <string name="wake_label">Streaming in OLED saver mode · Tap to wake</string>
+    <string name="notif_channel_name">PhoneCam Streaming</string>
+    <string name="notif_title">PhoneCam Studio is streaming</string>
+    <string name="notif_text">Sending camera feed to desktop hub</string>
+</resources>

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phonecam-studio"
+version = "1.0.0"
+description = "Cross-platform USB & Wi-Fi phone-as-webcam desktop hub with virtual camera and audio bridge"
+requires-python = ">=3.10"
+dependencies = [
+  "aiohttp>=3.9",
+  "cryptography>=42.0",
+  "numpy>=1.26",
+  "pillow>=10.0",
+  "qrcode>=7.4",
+  "zeroconf>=0.131",
+]
+
+[project.optional-dependencies]
+virtualcam = ["pyvirtualcam>=0.11"]
+audio = ["sounddevice>=0.4"]
+full = ["pyvirtualcam>=0.11", "sounddevice>=0.4"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[project.scripts]
+phonecam-studio = "phonecam_server.__main__:main"

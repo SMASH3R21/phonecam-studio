@@ -1,0 +1,11 @@
+# Core cross-platform dependencies (prebuilt wheels on Windows, macOS, Linux)
+aiohttp>=3.9
+cryptography>=42.0
+numpy>=1.26
+pillow>=10.0
+qrcode>=7.4
+zeroconf>=0.131
+
+# Optional OS integrations (install if you want direct virtual webcam/audio output):
+#   pip install pyvirtualcam   # OBS Virtual Camera (Win/macOS), UnityCapture (Win), v4l2loopback (Linux)
+#   pip install sounddevice    # Route phone mic directly to VB-Cable / BlackHole / PulseAudio null-sink
